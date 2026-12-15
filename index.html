@@ -3,9 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D 粒子视觉系统</title>
+    <title>ParticleDemo — 手势控制 3D 粒子 | Gesture Particles</title>
+    <meta name="description" content="用手势、鼠标或触摸控制 3D 粒子：星云、烟花、爱心、星系，还能把任意文字和图片变成粒子。Three.js + MediaPipe Hands, no build step.">
+    <meta property="og:title" content="ParticleDemo — Gesture-controlled 3D particles">
+    <meta property="og:description" content="Control 3D particles with your hand, mouse or touch. Turn any text or image into particles.">
+    <meta property="og:type" content="website">
     <link rel="stylesheet" href="css/style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
     <div id="canvas-container"></div>
@@ -60,10 +63,12 @@
                 <li><span class="model-name">花朵</span><span class="model-desc">六瓣绽放花形</span></li>
                 <li><span class="model-name">圣诞树</span><span class="model-desc">飘雪星光闪耀</span></li>
                 <li><span class="model-name">星系</span><span class="model-desc">三条旋臂星系</span></li>
+                <li><span class="model-name">文字</span><span class="model-desc">任意文字变粒子</span></li>
+                <li><span class="model-name">图片</span><span class="model-desc">上传图片变粒子</span></li>
             </ul>
         </div>
 
-        <div class="guide-tip">提示：摄像头窗口可缩放或关闭，双击窗口区域可重新打开。</div>
+        <div class="guide-tip">没有摄像头也能玩：移动鼠标旋转，滚轮缩放扩散，数字键 1–8 切换模型。摄像头窗口可缩放或关闭。</div>
     </div>
 
     <!-- 左上角展开指南按钮 -->
@@ -84,6 +89,31 @@
             <button class="preset-btn" data-model="flower">花朵</button>
             <button class="preset-btn" data-model="christmastree">圣诞树</button>
             <button class="preset-btn" data-model="galaxy">星系</button>
+            <button class="preset-btn" data-model="text">文字粒子</button>
+            <button class="preset-btn" data-model="image">图片粒子</button>
+        </div>
+
+        <div class="custom-group">
+            <label>自定义文字</label>
+            <div class="custom-row">
+                <input type="text" id="custom-text" maxlength="24" placeholder="输入文字，如：你好世界" value="你好世界">
+                <button id="apply-text-btn" class="action-btn">生成</button>
+            </div>
+            <label class="upload-label" for="image-upload">上传图片变粒子</label>
+            <input type="file" id="image-upload" accept="image/*" hidden>
+            <div class="custom-row">
+                <button id="screenshot-btn" class="action-btn">保存截图</button>
+                <button id="share-btn" class="action-btn">复制分享链接</button>
+            </div>
+            <div id="share-status" class="share-status"></div>
+            <label>Grok 生成粒子图（自备 API Key）</label>
+            <div class="custom-row">
+                <input type="text" id="grok-prompt" maxlength="200" placeholder="描述画面，如：发光的鲸鱼">
+            </div>
+            <div class="custom-row">
+                <input type="password" id="grok-key" placeholder="xAI API Key（仅存本机）" autocomplete="off">
+                <button id="grok-btn" class="action-btn">Grok 生成</button>
+            </div>
         </div>
 
         <div class="control-group">
@@ -156,8 +186,8 @@
     <script type="importmap">
     {
         "imports": {
-            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            "three": "./libs/three/three.module.js",
+            "three/addons/": "./libs/three/addons/"
         }
     }
     </script>

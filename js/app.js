@@ -3,6 +3,18 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
+// 文字 / 图片粒子的呼吸动画：基于原始位置，不累积变形
+function gentleWaveAnimation(particles, time) {
+    const positions = particles.geometry.attributes.position.array;
+    let base = particles.userData.basePositions;
+    if (!base) base = particles.userData.basePositions = positions.slice();
+    for (let i = 0; i < positions.length; i += 3) {
+        positions[i] = base[i];
+        positions[i + 1] = base[i + 1] + Math.sin(time * 1.6 + base[i] * 0.7) * 0.045;
+        positions[i + 2] = base[i + 2] + Math.sin(time * 1.2 + base[i] * 0.5 + base[i + 1] * 0.5) * 0.22;
+    }
+}
+
 // ============== 配置常量 ==============
 const PARTICLE_CONFIG = {
     nebula: {
@@ -21,12 +33,12 @@ const PARTICLE_CONFIG = {
         },
         animation: (particles, time, handData) => {
             const positions = particles.geometry.attributes.position.array;
+            let base = particles.userData.basePositions;
+            if (!base) base = particles.userData.basePositions = positions.slice();
             for (let i = 0; i < positions.length; i += 3) {
-                const x = positions[i];
-                const y = positions[i + 1];
-                const z = positions[i + 2];
+                const x = base[i], y = base[i + 1], z = base[i + 2];
                 const dist = Math.sqrt(x * x + y * y + z * z);
-                const scale = 1 + Math.sin(time * 0.5 + dist * 2) * 0.1;
+                const scale = 1 + Math.sin(time * 0.5 + dist * 2) * 0.08;
                 positions[i] = x * scale;
                 positions[i + 1] = y * scale;
                 positions[i + 2] = z * scale;
@@ -128,15 +140,15 @@ const PARTICLE_CONFIG = {
         },
         animation: (particles, time, handData) => {
             const positions = particles.geometry.attributes.position.array;
+            let base = particles.userData.basePositions;
+            if (!base) base = particles.userData.basePositions = positions.slice();
+            const breathe = 1 + Math.sin(time * 2) * 0.06;
             for (let i = 0; i < positions.length; i += 3) {
-                const x = positions[i];
-                const z = positions[i + 2];
+                const x = base[i], z = base[i + 2];
                 const dist = Math.sqrt(x * x + z * z);
-                const angle = Math.atan2(z, x);
-                const breathe = 1 + Math.sin(time * 2) * 0.05;
-                positions[i] = Math.cos(angle) * dist * breathe;
-                positions[i + 2] = Math.sin(angle) * dist * breathe;
-                positions[i + 1] += Math.sin(time * 3 + dist * 2) * 0.002;
+                positions[i] = x * breathe;
+                positions[i + 2] = z * breathe;
+                positions[i + 1] = base[i + 1] + Math.sin(time * 3 + dist * 2) * 0.12;
             }
         }
     },
@@ -205,10 +217,10 @@ const PARTICLE_CONFIG = {
             if (!snowXZ) snowXZ = particles.userData.snowXZ = [];
             for (let s = 0; s < snowCount; s++) {
                 if (!snowXZ[s]) {
-                    snowXZ[s] = { x: positions[(treeCount + starCount + s) * 3], z: positions[(treeCount + starCount + s) * 3 + 1] };
+                    snowXZ[s] = { x: positions[(treeCount + starCount + s) * 3], z: positions[(treeCount + starCount + s) * 3 + 2] };
                 }
                 const idx = treeCount + starCount + s;
-                let y = positions[idx * 3 + 1] - 0.25 - (s % 3) * 0.03; // 不同的雪花速度不同
+                let y = positions[idx * 3 + 1] - 0.012 - (s % 3) * 0.004; // 不同的雪花速度不同
                 if (y < -4.5) y = 4.5;
                 positions[idx * 3 + 1] = y;
                 positions[idx * 3] = snowXZ[s].x + Math.sin(time * 1.2 + s) * 0.25;
@@ -222,11 +234,12 @@ const PARTICLE_CONFIG = {
             const positions = new Float32Array(count * 3);
             for (let i = 0; i < count; i++) {
                 const arm = Math.floor(Math.random() * 3);
-                const angle = arm * (Math.PI * 2 / 3) + Math.random() * 2;
-                const radius = Math.random() * 5 + 0.5;
-                const spread = Math.random() * 0.3;
+                // 半径偏向中心，角度随半径弯曲形成旋臂
+                const radius = Math.pow(Math.random(), 0.65) * 3.9 + 0.25;
+                const angle = arm * (Math.PI * 2 / 3) + radius * 0.62 + (Math.random() - 0.5) * 0.35;
+                const spread = 0.08 + radius * 0.07;
                 positions[i * 3] = Math.cos(angle) * radius + (Math.random() - 0.5) * spread;
-                positions[i * 3 + 1] = (Math.random() - 0.5) * 0.5;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * (0.55 - radius * 0.08);
                 positions[i * 3 + 2] = Math.sin(angle) * radius + (Math.random() - 0.5) * spread;
             }
             return positions;
@@ -234,15 +247,27 @@ const PARTICLE_CONFIG = {
         animation: (particles, time, handData) => {
             const positions = particles.geometry.attributes.position.array;
             const count = positions.length / 3;
+            let base = particles.userData.basePositions;
+            if (!base) base = particles.userData.basePositions = positions.slice();
+            const rot = time * 0.18;
+            const cos = Math.cos(rot), sin = Math.sin(rot);
             for (let i = 0; i < count; i++) {
-                const x = positions[i * 3];
-                const z = positions[i * 3 + 2];
-                const dist = Math.sqrt(x * x + z * z);
-                const angle = Math.atan2(z, x);
-                positions[i * 3] = Math.cos(angle + time * 0.1) * dist;
-                positions[i * 3 + 2] = Math.sin(angle + time * 0.1) * dist;
+                const x = base[i * 3], z = base[i * 3 + 2];
+                positions[i * 3] = x * cos - z * sin;
+                positions[i * 3 + 1] = base[i * 3 + 1];
+                positions[i * 3 + 2] = x * sin + z * cos;
             }
         }
+    },
+    text: {
+        name: '文字',
+        createPositions: () => customParticleData.positions.slice(),
+        animation: gentleWaveAnimation
+    },
+    image: {
+        name: '图片',
+        createPositions: () => customParticleData.positions.slice(),
+        animation: gentleWaveAnimation
     }
 };
 
@@ -257,6 +282,12 @@ let rotationSpeed = 1;
 let targetExpansion = 1;
 let currentExpansion = 1;
 let handData = { detected: false, palmOpen: 1, position: { x: 0, y: 0 } };
+// 自定义文字 / 图片粒子数据（positions 必有，colors 仅图片模式保留原色）
+let customParticleData = { positions: new Float32Array(0), colors: null };
+let customText = '你好世界';
+let customImageElement = null;
+// 无摄像头时的鼠标 / 触摸控制
+let pointerControl = { active: false, targetX: 0, targetY: 0 };
 
 // 模型顺序（✌ 手势按此顺序循环切换）
 const MODEL_ORDER = ['nebula', 'fireworks', 'heart', 'flower', 'christmastree', 'galaxy'];
@@ -271,9 +302,12 @@ let cameraRunning = false;
 // ============== 初始化 ==============
 async function init() {
     try {
+        applyUrlParams();
         setupScene();
         setupBackgroundParticles();
+        if (currentModel === 'text') buildTextParticles(customText);
         createMainParticles(currentModel);
+        syncPresetButtons();
         setupPostProcessing();
         setupEventListeners();
 
@@ -299,7 +333,7 @@ function setupScene() {
     camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
     camera.position.z = 8;
 
-    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.getElementById('canvas-container').appendChild(renderer.domElement);
@@ -359,27 +393,35 @@ function createMainParticles(modelName) {
 
     const config = PARTICLE_CONFIG[modelName];
     const positions = config.createPositions(particleDensity);
+    const count = positions.length / 3;
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    // 创建颜色数组
-    const colors = new Float32Array(particleDensity * 3);
-    const baseColor = new THREE.Color(particleColor);
-    for (let i = 0; i < particleDensity; i++) {
-        const hue = (Math.random() * 0.3 + baseColor.getHSL({}).h) % 1;
-        const color = new THREE.Color().setHSL(hue, 1, 0.6);
-        colors[i * 3] = color.r;
-        colors[i * 3 + 1] = color.g;
-        colors[i * 3 + 2] = color.b;
+    const isCustomImage = modelName === 'image' && customParticleData.colors
+        && customParticleData.colors.length === count * 3;
+    let colors;
+    if (isCustomImage) {
+        colors = customParticleData.colors.slice();
+    } else {
+        colors = new Float32Array(count * 3);
+        const baseHSL = {};
+        particleColor.getHSL(baseHSL);
+        const tmp = new THREE.Color();
+        for (let i = 0; i < count; i++) {
+            tmp.setHSL((baseHSL.h + Math.random() * 0.3) % 1, 1, 0.6);
+            colors[i * 3] = tmp.r;
+            colors[i * 3 + 1] = tmp.g;
+            colors[i * 3 + 2] = tmp.b;
+        }
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const material = new THREE.PointsMaterial({
-        size: 0.08,
+        size: (modelName === 'text' || modelName === 'image') ? 0.055 : 0.08,
         vertexColors: true,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.95,
         blending: THREE.AdditiveBlending,
         sizeAttenuation: true
     });
@@ -387,6 +429,14 @@ function createMainParticles(modelName) {
     mainParticles = new THREE.Points(geometry, material);
     mainParticles.userData.velocities = [];
     mainParticles.userData.config = config;
+    mainParticles.userData.keepColors = isCustomImage;
+    // 每颗粒子固定的色相偏移，避免每帧随机闪烁
+    const hueOffsets = new Float32Array(count);
+    for (let i = 0; i < count; i++) hueOffsets[i] = Math.random() * 0.25;
+    mainParticles.userData.hueOffsets = hueOffsets;
+    const baseTiltX = modelName === 'galaxy' ? 0.55 : modelName === 'flower' ? 0.35 : 0;
+    mainParticles.userData.baseTiltX = baseTiltX;
+    mainParticles.rotation.set(baseTiltX, 0, 0);
     scene.add(mainParticles);
 }
 
@@ -621,14 +671,22 @@ function animate() {
     // 平滑过渡
     currentExpansion += (targetExpansion - currentExpansion) * 0.05;
 
-    // 旋转
+    // 旋转：手势优先，其次鼠标/触摸，最后自动旋转
     if (mainParticles) {
         if (handData.detected) {
-            mainParticles.rotation.x = handData.position.y * 0.3;
-            mainParticles.rotation.y = handData.position.x * 0.3;
+            mainParticles.rotation.x += (handData.position.y * 0.3 - mainParticles.rotation.x) * 0.12;
+            mainParticles.rotation.y += (handData.position.x * 0.3 - mainParticles.rotation.y) * 0.12;
+        } else if (pointerControl.active) {
+            mainParticles.rotation.x += (pointerControl.targetX - mainParticles.rotation.x) * 0.06;
+            mainParticles.rotation.y += (pointerControl.targetY - mainParticles.rotation.y) * 0.06;
+        } else if (currentModel === 'text' || currentModel === 'image') {
+            // 文字/图片保持大致正对观众，只做轻微摆动，保证可读
+            mainParticles.rotation.y = Math.sin(time * 0.35) * 0.22;
+            mainParticles.rotation.x = Math.sin(time * 0.27) * 0.08;
         } else {
             mainParticles.rotation.y += 0.002 * rotationSpeed;
-            mainParticles.rotation.x += 0.001 * rotationSpeed;
+            const baseTiltX = mainParticles.userData.baseTiltX || 0;
+            mainParticles.rotation.x = baseTiltX + Math.sin(time * 0.2) * 0.08;
         }
 
         // 缩放
@@ -640,23 +698,22 @@ function animate() {
             config.animation(mainParticles, time, handData);
         }
 
-        // 更新颜色（基于旋转角度变化色相）
-        const hueShift = (mainParticles.rotation.y % (Math.PI * 2)) / (Math.PI * 2);
-        const colors = mainParticles.geometry.attributes.color.array;
-        const baseHSL = {};
-        particleColor.getHSL(baseHSL);
-
-        for (let i = 0; i < colors.length / 3; i++) {
-            const originalColor = new THREE.Color().setHSL(
-                (baseHSL.h + hueShift + Math.random() * 0.1) % 1,
-                1,
-                0.6
-            );
-            colors[i * 3] = originalColor.r;
-            colors[i * 3 + 1] = originalColor.g;
-            colors[i * 3 + 2] = originalColor.b;
+        // 更新颜色：色相随旋转缓慢流动，偏移固定不闪烁；图片模式保留原色
+        if (!mainParticles.userData.keepColors) {
+            const hueShift = ((mainParticles.rotation.y % (Math.PI * 2)) / (Math.PI * 2)) * 0.35;
+            const colors = mainParticles.geometry.attributes.color.array;
+            const offsets = mainParticles.userData.hueOffsets;
+            const baseHSL = {};
+            particleColor.getHSL(baseHSL);
+            const tmp = animate._tmpColor || (animate._tmpColor = new THREE.Color());
+            for (let i = 0; i < colors.length / 3; i++) {
+                tmp.setHSL((baseHSL.h + hueShift + offsets[i]) % 1, 1, 0.62);
+                colors[i * 3] = tmp.r;
+                colors[i * 3 + 1] = tmp.g;
+                colors[i * 3 + 2] = tmp.b;
+            }
+            mainParticles.geometry.attributes.color.needsUpdate = true;
         }
-        mainParticles.geometry.attributes.color.needsUpdate = true;
     }
 
     // 背景粒子缓慢漂移
@@ -692,6 +749,178 @@ function switchToNextModel() {
     console.log('✌ 切换模型:', PARTICLE_CONFIG[currentModel].name);
 }
 
+
+// ============== 自定义文字 / 图片粒子 ==============
+function samplePoints(points, targetCount) {
+    // points: [{x,y,r,g,b}] 世界坐标；洗牌后按目标数量抽样/补齐
+    for (let i = points.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [points[i], points[j]] = [points[j], points[i]];
+    }
+    const positions = new Float32Array(targetCount * 3);
+    const hasColor = points.length && points[0].r !== undefined;
+    const colors = hasColor ? new Float32Array(targetCount * 3) : null;
+    for (let i = 0; i < targetCount; i++) {
+        const pt = points[i % points.length];
+        const jitter = i < points.length ? 0.012 : 0.05;
+        positions[i * 3] = pt.x + (Math.random() - 0.5) * jitter;
+        positions[i * 3 + 1] = pt.y + (Math.random() - 0.5) * jitter;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 0.35;
+        if (colors) {
+            colors[i * 3] = pt.r; colors[i * 3 + 1] = pt.g; colors[i * 3 + 2] = pt.b;
+        }
+    }
+    return { positions, colors };
+}
+
+function buildTextParticles(text) {
+    customText = (text || '').trim() || '你好世界';
+    const canvas = document.createElement('canvas');
+    canvas.width = 1400; canvas.height = 420;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    let fontSize = 300;
+    const fontOf = (size) => `700 ${size}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
+    ctx.font = fontOf(fontSize);
+    while (ctx.measureText(customText).width > canvas.width - 60 && fontSize > 40) {
+        fontSize -= 10; ctx.font = fontOf(fontSize);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(customText, canvas.width / 2, canvas.height / 2);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const points = [];
+    const step = 4;
+    const scale = 11 / canvas.width;
+    for (let y = 0; y < canvas.height; y += step) {
+        for (let x = 0; x < canvas.width; x += step) {
+            if (data[(y * canvas.width + x) * 4 + 3] > 128) {
+                points.push({ x: (x - canvas.width / 2) * scale, y: (canvas.height / 2 - y) * scale });
+            }
+        }
+    }
+    if (points.length) customParticleData = samplePoints(points, Math.max(particleDensity, 6000));
+}
+
+function buildImageParticles(img) {
+    customImageElement = img;
+    const maxSide = 260;
+    const ratio = Math.min(maxSide / img.naturalWidth, maxSide / img.naturalHeight, 1);
+    const w = Math.max(1, Math.round(img.naturalWidth * ratio));
+    const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const points = [];
+    const scale = 8.5 / Math.max(w, h);
+    for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+            const idx = (y * w + x) * 4;
+            const r = data[idx] / 255, g = data[idx + 1] / 255, b = data[idx + 2] / 255, a = data[idx + 3] / 255;
+            const brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            if (a > 0.4 && brightness > 0.06) {
+                const boost = 1.25;
+                points.push({
+                    x: (x - w / 2) * scale, y: (h / 2 - y) * scale,
+                    r: Math.min(1, r * boost + 0.08), g: Math.min(1, g * boost + 0.08), b: Math.min(1, b * boost + 0.08)
+                });
+            }
+        }
+    }
+    if (points.length) customParticleData = samplePoints(points, Math.max(particleDensity, 8000));
+    return points.length > 0;
+}
+
+function setModel(modelName) {
+    currentModel = modelName;
+    if (modelName === 'text') buildTextParticles(document.getElementById('custom-text')?.value || customText);
+    createMainParticles(modelName);
+    syncPresetButtons();
+}
+
+function syncPresetButtons() {
+    document.querySelectorAll('.preset-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.model === currentModel);
+    });
+}
+
+function showStatus(msg) {
+    const el = document.getElementById('share-status');
+    if (el) { el.textContent = msg; setTimeout(() => { el.textContent = ''; }, 4000); }
+}
+
+// URL 参数：?model=heart / ?model=text&text=生日快乐&color=ff00aa&density=8000
+function applyUrlParams() {
+    const params = new URLSearchParams(location.search);
+    const model = params.get('model');
+    if (model && PARTICLE_CONFIG[model] && model !== 'image') currentModel = model;
+    if (params.get('text')) customText = params.get('text').slice(0, 24);
+    const color = params.get('color');
+    if (color && /^[0-9a-fA-F]{6}$/.test(color)) particleColor.set('#' + color);
+    const density = parseInt(params.get('density'), 10);
+    if (density >= 1000 && density <= 20000) particleDensity = density;
+    document.addEventListener('DOMContentLoaded', () => {
+        const textInput = document.getElementById('custom-text');
+        if (textInput) textInput.value = customText;
+        const colorInput = document.getElementById('particle-color');
+        if (colorInput) colorInput.value = '#' + particleColor.getHexString();
+        const densityInput = document.getElementById('particle-density');
+        if (densityInput) {
+            densityInput.value = particleDensity;
+            document.getElementById('density-value').textContent = particleDensity;
+        }
+    });
+}
+
+function buildShareUrl() {
+    const params = new URLSearchParams();
+    params.set('model', currentModel === 'image' ? 'nebula' : currentModel);
+    if (currentModel === 'text') params.set('text', customText);
+    params.set('color', particleColor.getHexString());
+    params.set('density', String(particleDensity));
+    return `${location.origin}${location.pathname}?${params.toString()}`;
+}
+
+// Grok Imagine 生图 -> 粒子（用户自备 xAI API Key，仅保存在本机浏览器）
+async function generateWithGrok() {
+    const prompt = document.getElementById('grok-prompt').value.trim();
+    const keyInput = document.getElementById('grok-key');
+    const apiKey = keyInput.value.trim() || sessionStorage.getItem('grokApiKey') || '';
+    if (!prompt) { showStatus('先输入画面描述'); return; }
+    if (!apiKey) { showStatus('需要填你的 xAI API Key'); keyInput.focus(); return; }
+    sessionStorage.setItem('grokApiKey', apiKey);
+    showStatus('Grok 正在生成图片…');
+    try {
+        const resp = await fetch('https://api.x.ai/v1/images/generations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+            body: JSON.stringify({
+                model: 'grok-imagine-image',
+                prompt: `${prompt}, glowing subject on pure black background, high contrast, centered`,
+                n: 1,
+                response_format: 'b64_json'
+            })
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        const item = json.data && json.data[0];
+        if (!item) throw new Error('无返回图片');
+        const src = item.b64_json ? `data:image/jpeg;base64,${item.b64_json}` : item.url;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            if (buildImageParticles(img)) { setModel('image'); showStatus('Grok 图片已变成粒子'); }
+            else showStatus('图片太暗，换个描述试试');
+        };
+        img.onerror = () => showStatus('图片加载失败，请重试');
+        img.src = src;
+    } catch (err) {
+        console.warn('Grok generation failed:', err);
+        showStatus('Grok 生成失败：检查 Key 或网络');
+    }
+}
+
 // ============== 事件监听 ==============
 function setupEventListeners() {
     // 窗口调整大小
@@ -700,11 +929,81 @@ function setupEventListeners() {
     // 模型选择按钮
     document.querySelectorAll('.preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentModel = btn.dataset.model;
-            createMainParticles(currentModel);
+            if (btn.dataset.model === 'image' && !customImageElement) {
+                document.getElementById('image-upload').click();
+                return;
+            }
+            setModel(btn.dataset.model);
         });
+    });
+
+    // 自定义文字
+    document.getElementById('apply-text-btn').addEventListener('click', () => setModel('text'));
+    document.getElementById('custom-text').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') setModel('text');
+    });
+
+    // 上传图片变粒子
+    document.getElementById('image-upload').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const img = new Image();
+        img.onload = () => {
+            if (buildImageParticles(img)) { setModel('image'); showStatus('图片已变成粒子'); }
+            else showStatus('图片太暗或全透明，换一张试试');
+            URL.revokeObjectURL(img.src);
+        };
+        img.src = URL.createObjectURL(file);
+    });
+
+    // Grok 生成
+    document.getElementById('grok-btn').addEventListener('click', generateWithGrok);
+    const savedKey = sessionStorage.getItem('grokApiKey');
+    if (savedKey) document.getElementById('grok-key').value = savedKey;
+
+    // 保存截图
+    document.getElementById('screenshot-btn').addEventListener('click', () => {
+        if (composer) composer.render();
+        const a = document.createElement('a');
+        a.download = `particle-${currentModel}-${Date.now()}.png`;
+        a.href = renderer.domElement.toDataURL('image/png');
+        a.click();
+        showStatus('截图已保存');
+    });
+
+    // 复制分享链接
+    document.getElementById('share-btn').addEventListener('click', async () => {
+        const url = buildShareUrl();
+        try {
+            await navigator.clipboard.writeText(url);
+            showStatus('分享链接已复制');
+        } catch {
+            prompt('复制这个链接分享：', url);
+        }
+    });
+
+    // 无摄像头控制：鼠标移动旋转、滚轮扩散、触摸拖动
+    window.addEventListener('pointermove', (e) => {
+        if (handData.detected || e.target.closest('.control-panel, .guide-panel, .camera-window, button, input')) return;
+        pointerControl.active = true;
+        pointerControl.targetY = (e.clientX / window.innerWidth - 0.5) * 2.4;
+        pointerControl.targetX = (e.clientY / window.innerHeight - 0.5) * 1.6;
+    });
+    window.addEventListener('wheel', (e) => {
+        if (e.target.closest('.control-panel, .guide-panel')) return;
+        targetExpansion = Math.min(2.5, Math.max(0.4, targetExpansion - Math.sign(e.deltaY) * 0.15));
+    }, { passive: true });
+
+    // 键盘：1-8 切换模型
+    const KEY_MODELS = ['nebula', 'fireworks', 'heart', 'flower', 'christmastree', 'galaxy', 'text', 'image'];
+    window.addEventListener('keydown', (e) => {
+        if (e.target.closest('input, textarea')) return;
+        const idx = parseInt(e.key, 10) - 1;
+        if (idx >= 0 && idx < KEY_MODELS.length) {
+            const model = KEY_MODELS[idx];
+            if (model === 'image' && !customImageElement) document.getElementById('image-upload').click();
+            else setModel(model);
+        }
     });
 
     // 颜色选择器
@@ -716,6 +1015,8 @@ function setupEventListeners() {
     document.getElementById('particle-density').addEventListener('input', (e) => {
         particleDensity = parseInt(e.target.value);
         document.getElementById('density-value').textContent = particleDensity;
+        if (currentModel === 'text') buildTextParticles(customText);
+        if (currentModel === 'image' && customImageElement) buildImageParticles(customImageElement);
         createMainParticles(currentModel);
     });
 
@@ -775,7 +1076,7 @@ function setupEventListeners() {
     controlPanel.addEventListener('click', (e) => {
         if (window.matchMedia('(max-width: 768px)').matches) {
             // 点击的是控件（按钮/滑块/颜色选择）时不折叠，避免误触
-            if (e.target.closest('.preset-btn, input')) return;
+            if (e.target.closest('.preset-btn, input, button, label')) return;
             controlPanel.classList.toggle('expanded');
         }
     });
