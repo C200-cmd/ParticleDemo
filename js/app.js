@@ -261,12 +261,12 @@ const PARTICLE_CONFIG = {
     },
     text: {
         name: '文字',
-        createPositions: () => customParticleData.positions.slice(),
+        createPositions: () => textParticleData.positions.slice(),
         animation: gentleWaveAnimation
     },
     image: {
         name: '图片',
-        createPositions: () => customParticleData.positions.slice(),
+        createPositions: () => imageParticleData.positions.slice(),
         animation: gentleWaveAnimation
     }
 };
@@ -283,7 +283,7 @@ let targetExpansion = 1;
 let currentExpansion = 1;
 let handData = { detected: false, palmOpen: 1, position: { x: 0, y: 0 } };
 // 自定义文字 / 图片粒子数据（positions 必有，colors 仅图片模式保留原色）
-let customParticleData = { positions: new Float32Array(0), colors: null };
+let textParticleData, imageParticleData;
 let customText = '你好世界';
 let customImageElement = null;
 // 无摄像头时的鼠标 / 触摸控制
@@ -305,7 +305,7 @@ async function init() {
         applyUrlParams();
         setupScene();
         setupBackgroundParticles();
-        if (currentModel === 'text') buildTextParticles(customText);
+        if (currentModel === 'text' && !buildTextParticles(customText)) currentModel = 'nebula';
         createMainParticles(currentModel);
         syncPresetButtons();
         setupPostProcessing();
@@ -398,11 +398,11 @@ function createMainParticles(modelName) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const isCustomImage = modelName === 'image' && customParticleData.colors
-        && customParticleData.colors.length === count * 3;
+    const isCustomImage = modelName === 'image' && imageParticleData.colors
+        && imageParticleData.colors.length === count * 3;
     let colors;
     if (isCustomImage) {
-        colors = customParticleData.colors.slice();
+        colors = imageParticleData.colors.slice();
     } else {
         colors = new Float32Array(count * 3);
         const baseHSL = {};
@@ -473,35 +473,49 @@ const HAND_MIN_TRACKING = isMobileDevice ? 0.4 : 0.5;
 // MediaPipe 文件路径：全部本地托管，加载快且不依赖外部 CDN
 const MP_CDN = 'libs/mediapipe';
 
-// 帧处理节流：防止手机端帧堆积
-let isProcessingHandFrame = false;
+// 每次启动都有独立编号，关闭后忽略迟到的权限响应、识别结果和定时器。
+let cameraSession = 0;
+let frameTimer;
+
+function stopCamera() {
+    cameraSession++;
+    clearTimeout(frameTimer);
+    document.removeEventListener('click', startOnTap);
+    cameraRunning = false;
+    const stream = videoElement.srcObject;
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    videoElement.srcObject = null;
+    const tracker = hands;
+    hands = null;
+    if (tracker) {
+        Promise.resolve().then(() => tracker.close?.()).catch(err => console.warn('Hands close failed:', err));
+    }
+    handData.detected = false;
+    victoryHoldFrames = 0;
+    victoryLock = false;
+    targetExpansion = 1;
+    document.getElementById('hand-status').classList.remove('active');
+}
+
+function startOnTap(event) {
+    if (!event.target.closest('#camera-close-btn, #camera-open-btn')) startCamera();
+}
 
 async function setupMediaPipe() {
     videoElement = document.getElementById('camera-video');
-    const statusEl = document.getElementById('hand-status');
-
-    // iOS Safari 需要用户手势才能启动摄像头，先挂一次性触摸监听
     if (isMobileDevice && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-        statusEl.textContent = '点击页面任意位置启用手势';
-        return new Promise((resolve) => {
-            const startOnTouch = () => {
-                document.removeEventListener('touchstart', startOnTouch);
-                document.removeEventListener('click', startOnTouch);
-                _setupMediaPipeCore().then(resolve);
-            };
-            document.addEventListener('touchstart', startOnTouch, { once: true });
-            document.addEventListener('click', startOnTouch, { once: true });
-        });
+        document.getElementById('hand-status').textContent = '点击页面任意位置启用手势';
+        document.addEventListener('click', startOnTap, { once: true });
+        return;
     }
-
-    return _setupMediaPipeCore();
+    await startCamera();
 }
 
-async function _setupMediaPipeCore() {
+async function startCamera() {
+    if (cameraRunning) return;
+    const session = ++cameraSession;
     const statusEl = document.getElementById('hand-status');
-
-    // Check if MediaPipe is loaded
-    console.log('Checking MediaPipe...', typeof window.Hands, typeof window.Camera);
+    statusEl.textContent = '正在连接摄像头...';
 
     if (typeof window.Hands === 'undefined') {
         console.warn('MediaPipe scripts not loaded yet, waiting...');
@@ -512,6 +526,7 @@ async function _setupMediaPipeCore() {
         const maxWait = isMobileDevice ? 15000 : 10000;
         while (typeof window.Hands === 'undefined' && waited < maxWait) {
             await new Promise(r => setTimeout(r, 500));
+            if (session !== cameraSession) return;
             waited += 500;
         }
 
@@ -530,13 +545,25 @@ async function _setupMediaPipeCore() {
                 facingMode: 'user'
             }
         });
+        if (session !== cameraSession) {
+            stream.getTracks().forEach(track => track.stop());
+            return;
+        }
         videoElement.srcObject = stream;
+        stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+            if (session !== cameraSession) return;
+            stopCamera();
+            statusEl.textContent = '摄像头已断开，请关闭后重新打开';
+        }, { once: true });
         videoElement.muted = true; // 静音，避免移动端自动播放被拦截
         videoElement.playsInline = true;
         await videoElement.play();
+        if (session !== cameraSession) return;
         cameraRunning = true;
         statusEl.textContent = '摄像头就绪，正在初始化手势追踪...';
     } catch (err) {
+        if (session !== cameraSession) return;
+        stopCamera();
         console.warn('Camera access failed:', err);
         let reason = '摄像头不可用，手势追踪已停用';
         if (err.name === 'NotAllowedError') {
@@ -567,28 +594,33 @@ async function _setupMediaPipeCore() {
             selfieMode: false
         });
 
-        hands.onResults(onHandResults);
+        hands.onResults(results => {
+            if (session === cameraSession) onHandResults(results);
+        });
 
-        // 手动帧驱动循环替代 MediaPipe Camera utils，便于节流控制
+        // 上一帧处理完才安排下一帧，关闭后不再启动识别。
         const processFrame = async () => {
-            if (hands && cameraRunning && videoElement.readyState >= 2 && !isProcessingHandFrame) {
-                isProcessingHandFrame = true;
+            if (session !== cameraSession) return;
+            if (videoElement.readyState >= 2) {
                 try {
                     await hands.send({ image: videoElement });
                 } catch (err) {
+                    if (session !== cameraSession) return;
                     console.warn('Hand frame error:', err);
+                    stopCamera();
+                    statusEl.textContent = '手势追踪不可用，请关闭后重新打开';
+                    return;
                 }
-                isProcessingHandFrame = false;
             }
-            if (cameraRunning) {
-                // 移动端降到约 15fps，PC 保持约 30fps
-                setTimeout(processFrame, isMobileDevice ? 66 : 33);
+            if (session === cameraSession) {
+                frameTimer = setTimeout(processFrame, isMobileDevice ? 66 : 33);
             }
         };
         processFrame();
 
         statusEl.textContent = '等待手势...';
     } catch (err) {
+        stopCamera();
         console.error('MediaPipe Hands loading failed:', err);
         statusEl.textContent = '手势追踪不可用';
     }
@@ -743,9 +775,11 @@ function switchToNextModel() {
 
     // 在摄像头窗口短暂提示当前模型
     const statusEl = document.getElementById('hand-status');
-    const prevText = statusEl.textContent;
+    const session = cameraSession;
     statusEl.textContent = '✌ 已切换：' + PARTICLE_CONFIG[currentModel].name;
-    setTimeout(() => { statusEl.textContent = '已检测到手势'; }, 1500);
+    setTimeout(() => {
+        if (session === cameraSession && handData.detected) statusEl.textContent = '已检测到手势';
+    }, 1500);
     console.log('✌ 切换模型:', PARTICLE_CONFIG[currentModel].name);
 }
 
@@ -774,19 +808,19 @@ function samplePoints(points, targetCount) {
 }
 
 function buildTextParticles(text) {
-    customText = (text || '').trim() || '你好世界';
+    const label = (text || '').trim() || '你好世界';
     const canvas = document.createElement('canvas');
     canvas.width = 1400; canvas.height = 420;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     let fontSize = 300;
     const fontOf = (size) => `700 ${size}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
     ctx.font = fontOf(fontSize);
-    while (ctx.measureText(customText).width > canvas.width - 60 && fontSize > 40) {
+    while (ctx.measureText(label).width > canvas.width - 60 && fontSize > 40) {
         fontSize -= 10; ctx.font = fontOf(fontSize);
     }
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(customText, canvas.width / 2, canvas.height / 2);
+    ctx.fillText(label, canvas.width / 2, canvas.height / 2);
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     const points = [];
     const step = 4;
@@ -798,11 +832,13 @@ function buildTextParticles(text) {
             }
         }
     }
-    if (points.length) customParticleData = samplePoints(points, Math.max(particleDensity, 6000));
+    if (!points.length) return false;
+    textParticleData = samplePoints(points, Math.max(particleDensity, 6000));
+    customText = label;
+    return true;
 }
 
 function buildImageParticles(img) {
-    customImageElement = img;
     const maxSide = 260;
     const ratio = Math.min(maxSide / img.naturalWidth, maxSide / img.naturalHeight, 1);
     const w = Math.max(1, Math.round(img.naturalWidth * ratio));
@@ -828,13 +864,24 @@ function buildImageParticles(img) {
             }
         }
     }
-    if (points.length) customParticleData = samplePoints(points, Math.max(particleDensity, 8000));
-    return points.length > 0;
+    if (!points.length) return false;
+    imageParticleData = samplePoints(points, Math.max(particleDensity, 8000));
+    customImageElement = img;
+    return true;
 }
 
 function setModel(modelName) {
+    if (modelName === 'text' && !buildTextParticles(document.getElementById('custom-text').value)) {
+        showStatus('请输入可见文字');
+        return;
+    }
+    if (modelName === 'image') {
+        if (!customImageElement) return;
+        if (imageParticleData.positions.length !== Math.max(particleDensity, 8000) * 3) {
+            buildImageParticles(customImageElement);
+        }
+    }
     currentModel = modelName;
-    if (modelName === 'text') buildTextParticles(document.getElementById('custom-text')?.value || customText);
     createMainParticles(modelName);
     syncPresetButtons();
 }
@@ -847,19 +894,22 @@ function syncPresetButtons() {
 
 function showStatus(msg) {
     const el = document.getElementById('share-status');
-    if (el) { el.textContent = msg; setTimeout(() => { el.textContent = ''; }, 4000); }
+    if (!el) return;
+    clearTimeout(showStatus.timer);
+    el.textContent = msg;
+    showStatus.timer = setTimeout(() => { el.textContent = ''; }, 4000);
 }
 
 // URL 参数：?model=heart / ?model=text&text=生日快乐&color=ff00aa&density=8000
 function applyUrlParams() {
     const params = new URLSearchParams(location.search);
     const model = params.get('model');
-    if (model && PARTICLE_CONFIG[model] && model !== 'image') currentModel = model;
+    if (MODEL_ORDER.includes(model) || model === 'text') currentModel = model;
     if (params.get('text')) customText = params.get('text').slice(0, 24);
     const color = params.get('color');
     if (color && /^[0-9a-fA-F]{6}$/.test(color)) particleColor.set('#' + color);
-    const density = parseInt(params.get('density'), 10);
-    if (density >= 1000 && density <= 20000) particleDensity = density;
+    const density = Number(params.get('density'));
+    if (density >= 1000 && density <= 20000) particleDensity = Math.round(density / 500) * 500;
     document.addEventListener('DOMContentLoaded', () => {
         const textInput = document.getElementById('custom-text');
         if (textInput) textInput.value = customText;
@@ -886,10 +936,10 @@ function buildShareUrl() {
 async function generateWithGrok() {
     const prompt = document.getElementById('grok-prompt').value.trim();
     const keyInput = document.getElementById('grok-key');
-    const apiKey = keyInput.value.trim() || sessionStorage.getItem('grokApiKey') || '';
+    const apiKey = keyInput.value.trim();
     if (!prompt) { showStatus('先输入画面描述'); return; }
     if (!apiKey) { showStatus('需要填你的 xAI API Key'); keyInput.focus(); return; }
-    sessionStorage.setItem('grokApiKey', apiKey);
+    try { sessionStorage.setItem('grokApiKey', apiKey); } catch { /* 允许禁用存储 */ }
     showStatus('Grok 正在生成图片…');
     try {
         const resp = await fetch('https://api.x.ai/v1/images/generations', {
@@ -947,19 +997,32 @@ function setupEventListeners() {
     document.getElementById('image-upload').addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
+        e.target.value = '';
         const img = new Image();
+        const url = URL.createObjectURL(file);
         img.onload = () => {
-            if (buildImageParticles(img)) { setModel('image'); showStatus('图片已变成粒子'); }
-            else showStatus('图片太暗或全透明，换一张试试');
-            URL.revokeObjectURL(img.src);
+            try {
+                if (buildImageParticles(img)) { setModel('image'); showStatus('图片已变成粒子'); }
+                else showStatus('图片太暗或全透明，换一张试试');
+            } catch {
+                showStatus('图片读取失败，请换一张试试');
+            } finally {
+                URL.revokeObjectURL(url);
+            }
         };
-        img.src = URL.createObjectURL(file);
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            showStatus('图片加载失败，请换一张试试');
+        };
+        img.src = url;
     });
 
     // Grok 生成
     document.getElementById('grok-btn').addEventListener('click', generateWithGrok);
-    const savedKey = sessionStorage.getItem('grokApiKey');
-    if (savedKey) document.getElementById('grok-key').value = savedKey;
+    try {
+        const savedKey = sessionStorage.getItem('grokApiKey');
+        if (savedKey) document.getElementById('grok-key').value = savedKey;
+    } catch { /* 存储不可用时仍可手动输入 */ }
 
     // 保存截图
     document.getElementById('screenshot-btn').addEventListener('click', () => {
@@ -971,8 +1034,12 @@ function setupEventListeners() {
         showStatus('截图已保存');
     });
 
-    // 复制分享链接
+    // 本地图片不能通过 URL 还原，提示用户导出截图。
     document.getElementById('share-btn').addEventListener('click', async () => {
+        if (currentModel === 'image') {
+            showStatus('图片模式请使用“保存截图”分享');
+            return;
+        }
         const url = buildShareUrl();
         try {
             await navigator.clipboard.writeText(url);
@@ -1047,14 +1114,18 @@ function setupEventListeners() {
         cameraWindow.className = 'camera-window ' + cameraSizes[cameraSizeIndex];
     });
 
-    // 关闭摄像头窗口
+    const cameraWindow = document.getElementById('camera-window');
+    const openCamera = document.getElementById('camera-open-btn');
     document.getElementById('camera-close-btn').addEventListener('click', () => {
-        document.getElementById('camera-window').classList.add('hidden');
+        stopCamera();
+        cameraWindow.classList.add('hidden');
+        openCamera.hidden = false;
     });
 
-    // 重新打开摄像头窗口
-    document.getElementById('camera-window').addEventListener('dblclick', () => {
-        document.getElementById('camera-window').classList.remove('hidden');
+    openCamera.addEventListener('click', () => {
+        openCamera.hidden = true;
+        cameraWindow.classList.remove('hidden');
+        startCamera();
     });
 
     // 手势指南侧边栏：收起与展开
@@ -1067,6 +1138,7 @@ function setupEventListeners() {
     });
 
     guideToggleBtn.addEventListener('click', () => {
+        if (window.matchMedia('(max-width: 768px)').matches) controlPanel.classList.remove('expanded');
         guidePanel.classList.remove('hidden');
         guideToggleBtn.classList.remove('visible');
     });
@@ -1077,7 +1149,10 @@ function setupEventListeners() {
         if (window.matchMedia('(max-width: 768px)').matches) {
             // 点击的是控件（按钮/滑块/颜色选择）时不折叠，避免误触
             if (e.target.closest('.preset-btn, input, button, label')) return;
-            controlPanel.classList.toggle('expanded');
+            if (controlPanel.classList.toggle('expanded')) {
+                guidePanel.classList.add('hidden');
+                guideToggleBtn.classList.add('visible');
+            }
         }
     });
 }

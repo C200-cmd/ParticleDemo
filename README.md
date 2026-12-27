@@ -4,7 +4,7 @@
 
 **[▶ Live Demo](https://c200-cmd.github.io/ParticleDemo/)** · [Mirror](https://moli2003.dpdns.org/) · [中文说明](README.zh-CN.md)
 
-Control thousands of glowing 3D particles with your **hand** (webcam), **mouse**, or **touch** — then turn **any text**, **any image**, or a **Grok-generated picture** into particles and share it with a link.
+Control thousands of glowing 3D particles with your **hand** (webcam), **mouse**, or **touch** — then turn **any text**, **any image**, or a **Grok-generated picture** into particles. Share a preset or text with a link, or save an image as a screenshot.
 
 No build step. No CDN. Three.js and MediaPipe are fully self-hosted, so it runs anywhere, including networks where public CDNs are slow or blocked.
 
@@ -37,6 +37,8 @@ No build step. No CDN. Three.js and MediaPipe are fully self-hosted, so it runs 
 | Mouse move / touch drag | Rotate (no camera needed) |
 | Scroll wheel | Expand / contract |
 | Keys `1`–`8` | Switch model |
+| Camera × | Stop capture and hand tracking |
+| 打开摄像头 | Reopen the camera |
 
 ## URL parameters
 
@@ -44,7 +46,7 @@ No build step. No CDN. Three.js and MediaPipe are fully self-hosted, so it runs 
 ?model=heart|nebula|fireworks|flower|christmastree|galaxy|text
 &text=生日快乐        (for model=text)
 &color=ff00aa        (hex, no #)
-&density=8000        (1000–20000)
+&density=8000        (1000–20000, steps of 500)
 ```
 
 ## Embed it
@@ -70,7 +72,7 @@ Camera access needs HTTPS or `localhost`. Everything else works without a camera
 
 - Hand tracking runs **entirely in your browser**; no video leaves your device.
 - Uploaded images are processed locally and never uploaded.
-- Your Grok API key is kept in `sessionStorage` and sent only to `api.x.ai`.
+- The optional Grok API key goes only to `api.x.ai`. When session storage is available, the tab remembers the key until you close it.
 
 ## Tech stack
 

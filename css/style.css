@@ -26,7 +26,9 @@ body {
     right: 20px;
     top: 50%;
     transform: translateY(-50%);
-    width: 200px;
+    width: 228px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
     background: rgba(10, 10, 20, 0.85);
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -167,6 +169,19 @@ body {
     height: 90px;
 }
 
+.camera-open-btn {
+    position: fixed;
+    left: 20px;
+    bottom: 20px;
+    z-index: 100;
+    padding: 10px 14px;
+    background: rgba(10, 10, 20, 0.85);
+    color: #fff;
+    border: 1px solid rgba(0, 255, 255, 0.4);
+    border-radius: 10px;
+    cursor: pointer;
+}
+
 .camera-window.hidden {
     display: none;
 }
@@ -218,6 +233,7 @@ body {
 }
 
 .hand-status {
+    pointer-events: none;
     position: absolute;
     bottom: 8px;
     left: 50%;
@@ -338,10 +354,9 @@ body {
 .guide-panel {
     position: fixed;
     left: 20px;
-    top: 50%;
-    transform: translateY(-50%);
+    top: 20px;
     width: 240px;
-    max-height: calc(100vh - 270px);
+    max-height: calc(100vh - 240px);
     overflow-y: auto;
     background: rgba(10, 10, 20, 0.85);
     backdrop-filter: blur(10px);
@@ -533,6 +548,12 @@ body {
         margin-bottom: 0;
     }
 
+    .camera-open-btn {
+        left: 10px;
+        bottom: auto;
+        top: 10px;
+    }
+
     .camera-window {
         left: 10px;
         bottom: auto;
@@ -547,8 +568,23 @@ body {
     }
 
     .camera-window.mini {
-        width: 70px;
-        height: 52px;
+        width: 82px;
+        height: 66px;
+    }
+
+    .camera-window:is(.small, .mini) .camera-header {
+        padding: 4px;
+        justify-content: center;
+    }
+
+    .camera-window:is(.small, .mini) .camera-header span,
+    .camera-window:is(.small, .mini) .hand-status {
+        display: none;
+    }
+
+    .camera-window:is(.small, .mini) .camera-btn {
+        width: 30px;
+        height: 30px;
     }
 
     .fullscreen-btn {
@@ -562,21 +598,21 @@ body {
     .guide-panel {
         left: 10px;
         top: auto;
-        bottom: 10px;
+        bottom: 72px;
         transform: none;
         width: calc(100% - 20px);
-        max-height: 55vh;
+        max-height: min(55vh, calc(100vh - 206px));
     }
 
     .guide-toggle-btn {
-        left: 10px;
-        top: auto;
-        bottom: 10px;
+        left: auto;
+        right: 60px;
+        top: 10px;
+        bottom: auto;
     }
 }
 
 /* 自定义文字 / 图片 / 分享 */
-.control-panel { width: 228px; max-height: calc(100vh - 40px); overflow-y: auto; }
 .custom-group { margin-bottom: 20px; }
 .custom-group label {
     display: block; font-size: 12px; color: rgba(255,255,255,0.7);
@@ -603,5 +639,4 @@ body {
 .share-status { font-size: 11px; color: #00ffcc; min-height: 14px; text-align: center; }
 @media (max-width: 768px) {
     .custom-group { width: 100%; }
-    .control-panel { width: calc(100% - 20px); }
 }
